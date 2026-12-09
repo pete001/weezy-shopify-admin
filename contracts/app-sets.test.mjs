@@ -111,3 +111,21 @@ test('pinned quantities and versions survive save and read-back together',async(
  const saved=await h.api.save(start,[pinned]);assert.deepEqual(saved.sets[0].member_quantities,{a:2});assert.deepEqual(saved.sets[0].member_variant_ids,{a:['12','11']},'list order is copy order');
  assert.deepEqual(pinnedVersions(saved.sets[0],'a'),['12','11']);
 });
+// WP-116: the two Zia listings become one too, so the Terry set holds two pinned shoes (Margaux x2, Zia x2, Lillita).
+test('the Terry free chain takes two pinned shoes: Margaux x2, Zia x2 and Lillita make five pieces',()=>{
+ const ZR=`${T}zia-platino-charm`,L=`${T}lillita-violet-pink-charm`;
+ const both=patch=>terry({member_handles:[MG,ZR,L],member_quantities:{[MG]:2,[ZR]:2},member_variant_ids:{[MG]:['53991599440210','53991603536211'],[ZR]:['53900000000001','53900000000002']},badge_hero_handle:MG,...patch});
+ const saved=validateSets({version:1,sets:[both()]}).sets[0];
+ assert.deepEqual(saved.member_handles,[MG,ZR,L]);
+ assert.deepEqual(saved.member_quantities,{[MG]:2,[ZR]:2});
+ assert.deepEqual(pinnedVersions(saved,MG),['53991599440210','53991603536211']);
+ assert.deepEqual(pinnedVersions(saved,ZR),['53900000000001','53900000000002']);
+ assert.equal(pinnedVersions(saved,L),null);
+ for(const [bad,why] of [
+  [both({member_variant_ids:{[MG]:['53991599440210','53991603536211']}}),'Zia x2 with no versions'],
+  [both({member_variant_ids:{[MG]:['53991599440210','53991603536211'],[ZR]:['53900000000001']}}),'Zia x2 with one version'],
+  [both({member_handles:[MG,ZR],enabled:false}),'four pieces (hidden, so the three-product rule is not what refuses it)'],
+  [both({member_quantities:{[MG]:2,[ZR]:1}}),'four pieces, Zia once'],
+  [both({member_handles:[MG,ZR,L,`${T}zia-rainbow-charm`]}),'six pieces'],
+ ])assert.throws(()=>validateSets({version:1,sets:[bad]}),/five Terry charm pieces/,why);
+});

@@ -51,3 +51,80 @@ test('the website’s two naming rules: the colour is stripped ignoring case, an
  assert.deepEqual(toes(shapeBundle({...pinnedBoot,member_quantities:undefined},bundleOf([boot('31','Tall')]))),['Boot Charm toe'],'not pinned, one version: the short title');
  assert.equal(pieceName({title:'Boot Charm'},{title:'Default Title'},true),'Boot Charm','never "Default Title"');
 });
+
+// WP-116: the two Zia listings become one (the Rainbow product, handle …-zia-platino-charm, gets Colour Rainbow and
+// Platino); each colour keeps its own one toe direction, so the set's fixed properties stay exactly as today.
+const ZR=`${T}zia-platino-charm`,ZP=`${T}zia-rainbow-charm`,L=`${T}lillita-violet-pink-charm`;
+const ziaColours={options:[{name:'Colour',optionValues:[{name:'Rainbow'},{name:'Platino'}]}]};
+const margauxMerged=[shoe(MG,'5','Margaux Wedge Shoe Charm | Terry de Havilland',{colour:'Gold',product:colours}),shoe(MG,'6','Margaux Wedge Shoe Charm | Terry de Havilland',{colour:'Silver',product:colours})];
+const lillita=shoe(L,'4','Lillita Platform Shoe Charm in Violet & Pink | Terry de Havilland');
+const ziasMerged=title=>[shoe(ZR,'3',title,{colour:'Rainbow',product:ziaColours}),shoe(ZR,'7',title,{colour:'Platino',product:ziaColours})];
+const terry=[MG,ZR,L],pinnedTerry={...today,member_handles:terry,member_quantities:{[MG]:2,[ZR]:2},member_variant_ids:{[MG]:['5','6'],[ZR]:['3','7']}};
+const ziaProps={'Zia Platform Shoe Charm in Rainbow toe':'Left-facing','Zia Platform Shoe Charm in Platino toe':'Right-facing'};
+const lillitaProp={'Lillita Platform Shoe Charm in Violet & Pink toe':'Left-facing'};
+const margauxQs=['Margaux Wedge Shoe Charm in Gold','Margaux Wedge Shoe Charm in Silver'].map(name=>({property:`${name} toe`,label:`${name}: which way should the toe point?`,options:['Left-facing','Right-facing']}));
+
+test('today’s two Zia listings give exactly today’s properties and questions',()=>{
+ const before=bundleOf([...zias,shoe(MG,'5','Margaux Wedge Shoe Charm in Gold | Terry de Havilland'),shoe(MS,'6','Margaux Wedge Shoe Charm in Silver | Terry de Havilland')]);
+ for(const [set,label] of [[today,'today'],[merged,'Margaux merged in the registry']]){
+  const b=shapeBundle(set,before);
+  assert.deepEqual(b.properties,{...ziaProps,...lillitaProp},label);
+  assert.deepEqual(Object.keys(b.properties),['Zia Platform Shoe Charm in Rainbow toe','Zia Platform Shoe Charm in Platino toe','Lillita Platform Shoe Charm in Violet & Pink toe'],label);
+  assert.deepEqual(b.questions,margauxQs,label);
+  assert.equal(b.hardwareProperty,'Hardware');
+ }
+});
+
+test('one Zia listing with Colour Rainbow and Platino, pinned in the set, keeps each colour’s own toe direction',()=>{
+ for(const title of ['Zia Platform Shoe Charm | Terry de Havilland','Zia Platform Shoe Charm in Rainbow | Terry de Havilland','Zia Platform Shoe Charm in rainbow | Terry de Havilland']){
+  const b=shapeBundle(pinnedTerry,bundleOf([...ziasMerged(title),lillita,...margauxMerged]));
+  assert.deepEqual(b.properties,{...ziaProps,...lillitaProp},title);
+  assert.deepEqual(Object.keys(b.properties),['Zia Platform Shoe Charm in Rainbow toe','Zia Platform Shoe Charm in Platino toe','Lillita Platform Shoe Charm in Violet & Pink toe'],`${title}: set member order, then pinned order`);
+  assert.deepEqual(b.questions,margauxQs,title);
+  assert.deepEqual(b.finishes.gold.components.filter(c=>c.handle===ZR).map(c=>c.variantID),['3','7']);
+ }
+ const swapped=shapeBundle({...pinnedTerry,member_variant_ids:{...pinnedTerry.member_variant_ids,[ZR]:['7','3']}},bundleOf([...ziasMerged('Zia Platform Shoe Charm | Terry de Havilland'),lillita,...margauxMerged]));
+ assert.deepEqual(Object.keys(swapped.properties).slice(0,2),['Zia Platform Shoe Charm in Platino toe','Zia Platform Shoe Charm in Rainbow toe'],'versions follow member_variant_ids');
+ assert.deepEqual(swapped.properties,{...ziaProps,...lillitaProp});
+});
+
+test('between the bundle repoint and the registry save, either way round, both Zia properties stay right',()=>{
+ const zia=x=>Object.fromEntries(Object.entries(x.properties).filter(([k])=>k.startsWith('Zia')));
+ // Bundle already on the merged Zia, registry still lists both Zia listings unpinned.
+ const unpinned={...today,member_handles:[MG,ZR,ZP,L],member_quantities:{[MG]:2},member_variant_ids:{[MG]:['5','6']}};
+ for(const title of ['Zia Platform Shoe Charm in Rainbow | Terry de Havilland','Zia Platform Shoe Charm | Terry de Havilland']){
+  const b=shapeBundle(unpinned,bundleOf([...ziasMerged(title),lillita,...margauxMerged]));
+  assert.deepEqual(b.properties,{...ziaProps,...lillitaProp},`bundle first: ${title}`);
+  assert.deepEqual(Object.keys(b.properties),[...Object.keys(ziaProps),...Object.keys(lillitaProp)]);
+ }
+ // Registry pinned already, bundle still on the two Zia listings (the Rainbow product's single Default Title version).
+ const b=shapeBundle(pinnedTerry,bundleOf([...zias,...margauxMerged]));
+ assert.deepEqual(zia(b),ziaProps,'registry first');
+ assert.deepEqual(b.properties,{...ziaProps,...lillitaProp});
+ assert.deepEqual(b.questions,margauxQs);
+ // Registry pinned, product merged (its first version now Rainbow) but the bundle still holds the old Platino listing.
+ const half=shapeBundle(pinnedTerry,bundleOf([shoe(ZR,'3','Zia Platform Shoe Charm in Rainbow | Terry de Havilland',{colour:'Rainbow',product:ziaColours}),zias[1],lillita,...margauxMerged]));
+ assert.deepEqual(zia(half),ziaProps,'product merged, bundle not yet repointed');
+});
+
+test('a toe stand-in can go by colour, with a fallback; a colour’s own entry beats the metafield, the fallback does not',async()=>{
+ const {pieceDirections,TOE_DIRECTIONS}=await import('./set-bundles.mjs');
+ assert.deepEqual(TOE_DIRECTIONS[ZR],{'*':['Left-facing'],Rainbow:['Left-facing'],Platino:['Right-facing']});
+ assert.deepEqual(TOE_DIRECTIONS[ZP],['Right-facing']);
+ const v=colour=>colour?{selectedOptions:[{name:'Colour',value:colour}]}:{title:'Default Title',selectedOptions:[{name:'Title',value:'Default Title'}]};
+ const own=value=>({toeDirections:{value:JSON.stringify(value)}});
+ assert.deepEqual(pieceDirections({handle:ZR},v('Rainbow')),['Left-facing']);
+ assert.deepEqual(pieceDirections({handle:ZR},v('PLATINO')),['Right-facing'],'colour matched ignoring case');
+ assert.deepEqual(pieceDirections({handle:ZR},v()),['Left-facing'],'no colour: the * fallback');
+ assert.deepEqual(pieceDirections({handle:ZR},v('Glitter')),['Left-facing'],'unknown colour: the * fallback');
+ assert.deepEqual(pieceDirections({handle:ZR,...own(['Right-facing','Left-facing'])},v('Platino')),['Right-facing'],'colour entry beats the metafield');
+ assert.deepEqual(pieceDirections({handle:ZR,...own(['Right-facing','Left-facing'])},v()),['Right-facing','Left-facing'],'metafield beats the * fallback');
+ assert.deepEqual(pieceDirections({handle:MG,...own(['Left-facing'])},v('Gold')),['Left-facing'],'metafield beats a list stand-in, as before');
+ assert.deepEqual(pieceDirections({handle:MG},v('Gold')),['Left-facing','Right-facing']);
+ assert.equal(pieceDirections({handle:'not-a-shoe'},v()),null);
+ assert.deepEqual(pieceDirections({handle:'boot',...own(['Left-facing'])},v()),['Left-facing']);
+ // Colour-only entries without '*' (none today) ask nothing of a version with another colour.
+ TOE_DIRECTIONS['test-shoe']={Red:['Left-facing']};
+ try{assert.equal(pieceDirections({handle:'test-shoe'},v('Blue')),null);assert.deepEqual(pieceDirections({handle:'test-shoe'},v('red')),['Left-facing']);}
+ finally{delete TOE_DIRECTIONS['test-shoe'];}
+});
