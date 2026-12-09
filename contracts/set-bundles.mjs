@@ -44,10 +44,18 @@ export function shortTitle(title){
  *  adapter sets). The source is the shoe's own product metafield custom.toe_directions (a list of "Left-facing" /
  *  "Right-facing", which Lou and Nat set on the product in Shopify admin; the website reads the same field). Until
  *  that metafield is filled in (needs a Shopify change: docs/SOURCE-OF-TRUTH.md), this copy of APO's
- *  "Choose your direction" stands in, by handle. Delete it once every shoe has the metafield. */
+ *  "Choose your direction" stands in, by handle. Delete it once every shoe has the metafield.
+ *  An entry is either a list (every version of that product) or, for a product whose colours point different ways,
+ *  an object keyed by Colour value (matched ignoring case against the piece's Colour option), with '*' for a version
+ *  with no matching colour. A colour's own entry wins over the product's metafield (one metafield can't say two
+ *  directions); the list or '*' only stands in for it (pieceDirections). The Zia handles are swapped against their
+ *  titles: ...-zia-platino-charm is the Rainbow shoe (Left-facing) and ...-zia-rainbow-charm the Platino one
+ *  (Right-facing). WP-116 merges them into the Rainbow product (handle ...-zia-platino-charm) with Colour Rainbow
+ *  and Platino, so that entry goes by colour; the Platino product goes to Draft and keeps its list for the minutes
+ *  before the set bundle is repointed. */
 export const TOE_DIRECTIONS={
  'terry-de-havilland-x-weezy-pop-zia-rainbow-charm':['Right-facing'],
- 'terry-de-havilland-x-weezy-pop-zia-platino-charm':['Left-facing'],
+ 'terry-de-havilland-x-weezy-pop-zia-platino-charm':{'*':['Left-facing'],Rainbow:['Left-facing'],Platino:['Right-facing']},
  'terry-de-havilland-x-weezy-pop-lillita-violet-pink-charm':['Left-facing'],
  'terry-de-havilland-x-weezy-pop-margaux-gold-wedge-charm':['Left-facing','Right-facing'],
  'terry-de-havilland-x-weezy-pop-margaux-silver-wedge-charm':['Left-facing','Right-facing'],
@@ -65,6 +73,18 @@ export function toeDirections(field){
 // A product's colour option, matched as app-image-settings.mjs colourOption() matches it.
 const COLOUR_OPTION=/^(acrylic\s+)?colou?r$/i;
 const colourValue=variant=>{const o=(variant?.selectedOptions??[]).find(o=>COLOUR_OPTION.test(String(o?.name??'').trim()));return typeof o?.value==='string'&&o.value.trim()?o.value.trim():null;};
+
+/** The toe directions of one set piece (a product and one of its versions): the stand-in's entry for the version's
+ *  colour, else the product's own custom.toe_directions metafield, else the stand-in's list or its '*' entry. Null
+ *  when nothing says (the piece asks no toe question). */
+export function pieceDirections(product,variant){
+ const entry=TOE_DIRECTIONS[product?.handle];
+ if(entry&&!Array.isArray(entry)){
+  const colour=colourValue(variant)?.toLowerCase(),key=colour&&Object.keys(entry).find(k=>k!=='*'&&k.toLowerCase()===colour);
+  if(key)return entry[key];
+ }
+ return toeDirections(product?.toeDirections)??(Array.isArray(entry)?entry:entry?.['*'])??null;
+}
 
 /** The name a set piece goes by in its toe property (WP-111, 9 Dec 2026; the theme's wp-terry-set-add names it by
  *  the same two rules, so the website and the apps send identical properties). The base is the short title with any
@@ -99,18 +119,18 @@ export function shapeBundle(set,product){
  // Pieces with questions of their own (the Terry shoes): one per distinct component version, named as the website
  // names them (pieceName), in set member order (a pinned handle's versions in its member_variant_ids order;
  // pieces not, or no longer, in the registry last, so a bundle edited before the registry still asks every shoe),
- // their directions from each shoe's own metafield, else the stand-in above.
- const pieces=new Map(),directions=new Map();
+ // their directions per piece (pieceDirections: a colour's own stand-in entry, the shoe's own metafield, else the
+ // stand-in above), so one product whose colours point different ways (Zia, WP-116) asks each the right way.
+ const pieces=new Map();
  for(const v of variants)for(const c of v.components?.nodes??[]){const pv=c.productVariant,p=pv?.product;if(!p?.handle)continue;
-  const id=String(pv?.id??'').split('/').at(-1);if(!pieces.has(id))pieces.set(id,{id,handle:p.handle,product:p,variant:pv,seen:pieces.size});
-  const own=toeDirections(p.toeDirections);if(own)directions.set(p.handle,own);else if(TOE_DIRECTIONS[p.handle]&&!directions.has(p.handle))directions.set(p.handle,TOE_DIRECTIONS[p.handle]);}
+  const id=String(pv?.id??'').split('/').at(-1);if(!pieces.has(id))pieces.set(id,{id,handle:p.handle,product:p,variant:pv,seen:pieces.size,directions:pieceDirections(p,pv)});}
  const members=set?.member_handles??[],rank=h=>{const i=members.indexOf(h);return i<0?members.length:i;};
  const versionRank=x=>{const i=(set?.member_variant_ids?.[x.handle]??[]).indexOf(x.id);return i<0?Number.MAX_SAFE_INTEGER:i;};
- const asked=[...pieces.values()].filter(x=>directions.has(x.handle)).sort((a,b)=>rank(a.handle)-rank(b.handle)||versionRank(a)-versionRank(b)||a.seen-b.seen);
+ const asked=[...pieces.values()].filter(x=>x.directions).sort((a,b)=>rank(a.handle)-rank(b.handle)||versionRank(a)-versionRank(b)||a.seen-b.seen);
  if(asked.length){
   bundle.hardwareProperty='Hardware';
   const fixed={},questions=[],named=new Set();
-  for(const x of asked){const name=pieceName(x.product,x.variant,asked.some(y=>y.handle===x.handle&&y.id!==x.id)||!!pinnedVersions(set,x.handle)?.includes(x.id)),property=`${name} toe`,options=directions.get(x.handle);
+  for(const x of asked){const name=pieceName(x.product,x.variant,asked.some(y=>y.handle===x.handle&&y.id!==x.id)||!!pinnedVersions(set,x.handle)?.includes(x.id)),property=`${name} toe`,options=x.directions;
    if(named.has(property))continue;named.add(property);
    if(options.length===1)fixed[property]=options[0];else questions.push({property,label:`${name}: which way should the toe point?`,options:[...options]});}
   if(Object.keys(fixed).length)bundle.properties=fixed;
