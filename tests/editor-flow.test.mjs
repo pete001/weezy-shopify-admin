@@ -101,6 +101,42 @@ test('set version checkboxes persist a restricted selection and restore all vers
  assert.equal(JSON.parse(shop.appSets.value).sets[0].member_variant_ids,undefined);
 });
 
+test('a piece in the set twice can need one of each of two versions, and keeps them when every version is ticked or it drops to one copy',async()=>{
+ await go('/sets');await until(()=>!!by('s-button','2. Pieces & quantities'));
+ const box=id=>nodes().find(n=>n.localName==='s-checkbox'&&n.getAttribute('id')===`set-finish-alpha-${id}`);
+ const tick=(id,checked)=>{const n=box(id);assert.ok(n,`Missing version ${id}`);n.checked=checked;n.dispatchEvent(new Event('change'));};
+ const stored=()=>[...storage.values()].at(-1)?.sets[0];
+ click('s-button','2. Pieces & quantities');await until(()=>!!by('s-button','Add another copy of Alpha'));
+ click('s-button','Add another copy of Alpha');await until(()=>text().includes('Unsaved changes'));
+ click('s-button','Choose versions of Alpha');await until(()=>!!box('13'));
+ tick('13',false);await until(()=>JSON.stringify(stored()?.member_variant_ids)==='{"alpha":["11","12"]}');
+ await until(()=>text().includes('One of each: Glitter / Gold hoop and Gold / Gold hoop'));
+ tick('13',true);await until(()=>JSON.stringify(stored()?.member_variant_ids)==='{"alpha":["11","12","13"]}');
+ assert.ok(!text().includes('One of each:'),'three ticked for two copies is any ticked version');
+ tick('12',false);await until(()=>JSON.stringify(stored()?.member_variant_ids)==='{"alpha":["11","13"]}');
+ click('s-button','Save sets to Shopify');await until(()=>text().includes('Saved to Shopify'));
+ assert.deepEqual(JSON.parse(shop.appSets.value).sets[0].member_quantities,{alpha:2});
+ assert.deepEqual(JSON.parse(shop.appSets.value).sets[0].member_variant_ids,{alpha:['11','13']});
+ click('s-button','2. Pieces & quantities');await until(()=>text().includes('One of each: Glitter / Gold hoop and Gold / Silver hoop'));
+ click('s-button','Remove one copy of Alpha');await until(()=>text().includes('Unsaved changes'));
+ click('s-button','Save sets to Shopify');await until(()=>text().includes('Saved to Shopify'));
+ assert.equal(JSON.parse(shop.appSets.value).sets[0].member_quantities,undefined);
+ assert.deepEqual(JSON.parse(shop.appSets.value).sets[0].member_variant_ids,{alpha:['11','13']},'one copy keeps its chosen versions');
+ click('s-button','3. Allowed finishes');await until(()=>!!by('s-button','Use all versions of Alpha'));
+click('s-button','Use all versions of Alpha');await until(()=>text().includes('Unsaved changes'));
+ click('s-button','Save sets to Shopify');await until(()=>text().includes('Saved to Shopify'));
+ assert.equal(JSON.parse(shop.appSets.value).sets[0].member_variant_ids,undefined);
+ // With no list every version is ticked: as many versions as copies can be pinned in one tap (Terry's Margaux).
+ click('s-button','2. Pieces & quantities');await until(()=>!!by('s-button','Add another copy of Alpha'));
+ click('s-button','Add another copy of Alpha');await until(()=>text().includes('2 copies in this set'));
+ click('s-button','Add another copy of Alpha');await until(()=>text().includes('3 copies in this set'));
+ click('s-button','3. Allowed finishes');await until(()=>!!by('s-button','Need one of each ticked version of Alpha'));
+ click('s-button','Need one of each ticked version of Alpha');await until(()=>JSON.stringify(stored()?.member_variant_ids)==='{"alpha":["11","12","13"]}');
+ await until(()=>text().includes('One of each: Glitter / Gold hoop, Gold / Gold hoop and Gold / Silver hoop'));
+ click('s-button','Discard unsaved changes');await until(()=>!text().includes('Unsaved changes'));
+ assert.equal(JSON.parse(shop.appSets.value).sets[0].member_quantities,undefined);
+});
+
 test('product visibility and category controls autosave and remain editable when hidden',async()=>{
  await go('/catalogue');await until(()=>text().includes('Hide product from app'));
  click('s-button','Hide product from app');await until(()=>text().includes('Saved to Shopify')&&!!by('s-button','Show product in app'));

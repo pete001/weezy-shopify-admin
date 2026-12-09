@@ -3,7 +3,7 @@ import {moveTo} from '../../../contracts/app-order.mjs';
 import {Button,Clickable,TextField,SearchField,Checkbox,Select} from './Controls';
 import type {Api} from '@shopify/ui-extensions/admin.app.home.render';
 import {useEffect,useState} from 'preact/hooks';
-import {createSetsEditor} from '../../../contracts/app-sets.mjs';
+import {createSetsEditor,pinnedVersions} from '../../../contracts/app-sets.mjs';
 import {createImageEditor} from '../../../contracts/app-image-editor.mjs';
 import defaults from './bundled-sets.json';
 import bundled from './bundled-heroes.json';
@@ -21,6 +21,7 @@ const api=createSetsEditor({request,defaults});
 const productsAPI=createImageEditor({request,bundled});
 const drafts=createSetDraftStore(shopify.storage);
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
+const listed=(items:string[])=>items.length<2?items.join(''):`${items.slice(0,-1).join(', ')} and ${items.at(-1)}`;
 function roman(n:number){let result='';for(const [v,s] of [[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']] as const)while(n>=v){result+=s;n-=v;}return result||'I';}
 export function Sets({onBlocked}:{onBlocked:(blocked:boolean)=>void}){
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[sets,setSets]=useState<SetRecord[]>([]),[selected,setSelected]=useState('');
@@ -42,6 +43,14 @@ export function Sets({onBlocked}:{onBlocked:(blocked:boolean)=>void}){
  onBlocked(busy||dirty);
  const cannotSave=busy||!snapshot||!!error||invalid||(!dirty&&!snapshot?.seeded);
  useEffect(()=>{void load();},[]);
+ // A pinned piece (one of each chosen version) names its versions under Pieces, so load them for it.
+ const pinnedKey=current?current.member_handles.filter(h=>pinnedVersions(current,h)).join(' '):'';
+ useEffect(()=>{for(const h of pinnedKey.split(' ').filter(Boolean)){const p=products.find(p=>p.handle===h);if(p&&!versions[h])void loadVersions(p);}},[pinnedKey,products]);
+ function pinnedLine(set:SetRecord,handle:string){
+  const ids=pinnedVersions(set,handle);if(!ids)return null;
+  const titles=ids.map(id=>versions[handle]?.find(v=>v.id===id)?.title);
+  return titles.every(Boolean)?`One of each: ${listed(titles as string[])}`:`One of each of the ${ids.length} chosen versions`;
+ }
  async function fetchProducts(){
   let all:Product[]=[],after=null,seen=new Set<string>();
   do{const page=await productsAPI.list(after);all.push(...page.products);after=page.nextCursor;if(after&&seen.has(after))throw Error('Could not finish loading products.');if(after)seen.add(after);}while(after);
@@ -74,8 +83,11 @@ export function Sets({onBlocked}:{onBlocked:(blocked:boolean)=>void}){
  }
  function selectVersion(handle:string,id:string,checked:boolean){
   if(!current)return;const all=versions[handle]??[];const chosen=(current.member_variant_ids?.[handle]??all.map(v=>v.id)).filter(id=>all.some(v=>v.id===id));
-  const ids=checked?[...chosen,id]:chosen.filter(v=>v!==id);if(!ids.length)return;
-  const next={...current.member_variant_ids};if(ids.length===all.length)delete next[handle];else next[handle]=ids;
+  const picked=checked?[...chosen,id]:chosen.filter(v=>v!==id);if(!picked.length)return;
+  const ids=all.map(v=>v.id).filter(v=>picked.includes(v));
+  // With more than one copy the list stays even when every version is ticked: as many versions as copies means
+  // one of each (pinned copies), so dropping the list would let every copy be the same version.
+  const next={...current.member_variant_ids};if(ids.length===all.length&&(current.member_quantities?.[handle]??1)===1)delete next[handle];else next[handle]=ids;
   update({member_variant_ids:Object.keys(next).length?next:undefined});
  }
  function members(handles:string[]){if(!current)return;const quantities=Object.fromEntries(Object.entries(current.member_quantities??{}).filter(([h])=>handles.includes(h)));const ordinal=roman(handles.reduce((n,h)=>n+(quantities[h]??1),0));update({badge_hero_handle:retainedBadgeHero(current,handles),member_quantities:Object.keys(quantities).length?quantities:undefined,member_variant_ids:current.member_variant_ids?Object.fromEntries(Object.entries(current.member_variant_ids).filter(([h])=>handles.includes(h))):undefined,member_handles:handles,roman_ordinal:ordinal,...(current.badge_glyph===current.roman_ordinal?{badge_glyph:ordinal}:{})});}
@@ -173,12 +185,16 @@ export function Sets({onBlocked}:{onBlocked:(blocked:boolean)=>void}){
      <Button disabled={busy||!!error} accessibilityLabel={`Remove ${p?.title??handle} from this set`} onClick={()=>setRemoval(handle)}>Remove</Button>
     </s-stack>:null}
     {panel==='pieces'?<><s-stack direction="inline" gap="base" alignItems="center"><Button accessibilityLabel={`Remove one copy of ${p?.title??handle}`} disabled={busy||!!error||(current.member_quantities?.[handle]??1)===1} onClick={()=>memberQuantity(handle,(current.member_quantities?.[handle]??1)-1)}>−</Button><s-text type="strong">{current.member_quantities?.[handle]??1} {(current.member_quantities?.[handle]??1)===1?'copy':'copies'} in this set</s-text><Button accessibilityLabel={`Add another copy of ${p?.title??handle}`} disabled={busy||!!error||(current.member_quantities?.[handle]??1)>=10||current.member_handles.reduce((n,h)=>n+(current.member_quantities?.[h]??1),0)>=50} onClick={()=>memberQuantity(handle,(current.member_quantities?.[handle]??1)+1)}>+ Add another copy</Button></s-stack>
+    {pinnedLine(current,handle)?<s-badge tone="info">{pinnedLine(current,handle)}</s-badge>:null}
     {removal===handle?<s-banner tone="warning">Remove {p?.title??handle} and all its copies from this set?<Button disabled={busy} onClick={()=>{members(current.member_handles.filter(h=>h!==handle));setRemoval(null);}}>Confirm remove {p?.title??handle}</Button><Button onClick={()=>setRemoval(null)}>Keep this charm</Button></s-banner>:null}
     {p?<Button disabled={busy||!!error} onClick={()=>{setPanel('finishes');current.member_handles.forEach(h=>{const item=products.find(p=>p.handle===h);if(item)void loadVersions(item);});}}>Choose versions of {p.title}</Button>:null}</>:null}
     {panel==='finishes'?<>
     {current.member_variant_ids?.[handle]?<s-stack direction="inline" gap="small"><s-badge tone="info">Specific versions for this set</s-badge><Button disabled={busy||!!error} onClick={()=>{const next={...current.member_variant_ids};delete next[handle];update({member_variant_ids:Object.keys(next).length?next:undefined});}}>Use all versions of {p?.title??handle}</Button></s-stack>:null}
     {versions[handle]&&current.member_variant_ids?.[handle]?.some(id=>!versions[handle].some(v=>v.id===id))?<s-banner tone="warning">Shopify replaced some selected versions. Choose the intended current finish below; saving will remove the outdated IDs. No finish is substituted automatically.</s-banner>:null}
-    {versions[handle]?<s-stack gap="small"><s-text>Tick the versions customers can choose in this set. Keep at least one selected.</s-text>{versions[handle].map(v=>{
+    {versions[handle]?<s-stack gap="small"><s-text>{(current.member_quantities?.[handle]??1)>1?`This set has ${current.member_quantities?.[handle]} copies. Tick exactly ${current.member_quantities?.[handle]} versions to need one of each, in the order listed; any other number lets each copy be any ticked version. Keep at least one selected.`:'Tick the versions customers can choose in this set. Keep at least one selected.'}</s-text>{pinnedLine(current,handle)?<s-badge tone="info">{pinnedLine(current,handle)}</s-badge>:(()=>{
+     // With no list every version is ticked; this pins them when there are as many as copies (Terry's Margaux).
+     const quantity=current.member_quantities?.[handle]??1,ticked=versions[handle].map(v=>v.id).filter(id=>current.member_variant_ids?.[handle]?.includes(id)??true);
+     return quantity>1&&ticked.length===quantity?<Button disabled={busy||!!error} accessibilityLabel={`Need one of each ticked version of ${p?.title??handle}`} onClick={()=>update({member_variant_ids:{...current.member_variant_ids,[handle]:ticked}})}>Need one of each: {listed(ticked.map(id=>versions[handle].find(v=>v.id===id)?.title??id))}</Button>:null;})()}{versions[handle].map(v=>{
      const selected=current.member_variant_ids?.[handle];const checked=!selected||selected.includes(v.id);
      const photo=details[handle]?finishPhoto(details[handle],v):null;
      return <s-box key={v.id} padding="base" border="base" borderRadius="base"><s-stack direction="inline" gap="base" alignItems="center">{photo?.url?<s-thumbnail src={photo.url} alt={v.title} size="large"/>:<s-text>No exact photo</s-text>}<Checkbox id={`set-finish-${handle}-${v.id}`} label={v.title} checked={checked} disabled={busy||!!error||(checked&&selected?.filter(id=>versions[handle].some(v=>v.id===id)).length===1)} onChange={e=>selectVersion(handle,v.id,e.currentTarget.checked)}/></s-stack>{!photo?.url&&p?<s-link href={`/finishes?product=${p.id}`}>Match this finish photo</s-link>:null}</s-box>;
