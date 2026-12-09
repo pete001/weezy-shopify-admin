@@ -40,3 +40,14 @@ test('the Storefront query asks each component for its version and its product�
  let body;await createSetBundles({token:'t',fetcher:async(url,init)=>{body=JSON.parse(init.body);return {ok:true,json:async()=>({data:{b0:null}})};}})([today]);
  assert.match(body.query,/productVariant\{id title selectedOptions\{name value\} price\{amount\} product\{handle title toeDirections:metafield\(namespace:"custom",key:"toe_directions"\)\{value\} options\(first:5\)\{name optionValues\{name\}\}\}\}/);
 });
+
+test('the website’s two naming rules: the colour is stripped ignoring case, and a pinned copy without a colour takes its version’s title',()=>{
+ for(const title of ['Margaux Wedge Shoe Charm in gold | Terry de Havilland','Margaux Wedge Shoe Charm IN GOLD | Terry de Havilland'])
+  assert.equal(pieceName({title,...colours},{selectedOptions:[{name:'Colour',value:'Silver'}]}),'Margaux Wedge Shoe Charm in Silver',title);
+ assert.deepEqual(toes(shapeBundle(merged,bundleOf([...zias,shoe(MG,'5','Margaux Wedge Shoe Charm in gold | Terry de Havilland',{colour:'Gold',product:colours}),shoe(MG,'6','Margaux Wedge Shoe Charm in gold | Terry de Havilland',{colour:'Silver',product:colours})]))),['Margaux Wedge Shoe Charm in Gold toe','Margaux Wedge Shoe Charm in Silver toe']);
+ const boot=(id,title)=>({quantity:1,productVariant:{id:`gid://shopify/ProductVariant/${id}`,title,selectedOptions:[{name:'Size',value:title}],price:{amount:'40'},product:{handle:'boot',title:'Boot Charm',toeDirections:{value:'["Left-facing","Right-facing"]'}}}});
+ const pinnedBoot={id:'b',name:'Boots',member_handles:['boot'],member_quantities:{boot:2},member_variant_ids:{boot:['31','32']}};
+ assert.deepEqual(toes(shapeBundle(pinnedBoot,bundleOf([boot('31','Tall')]))),['Boot Charm in Tall toe'],'pinned, even with one version in the bundle');
+ assert.deepEqual(toes(shapeBundle({...pinnedBoot,member_quantities:undefined},bundleOf([boot('31','Tall')]))),['Boot Charm toe'],'not pinned, one version: the short title');
+ assert.equal(pieceName({title:'Boot Charm'},{title:'Default Title'},true),'Boot Charm','never "Default Title"');
+});

@@ -1,3 +1,4 @@
+import {pinnedVersions} from './app-sets.mjs';
 // Each app set sells as a Shopify Bundles product, "<set name> Set" (handle: Shopify's handleize of the
 // name + "-set", e.g. celestial-magic-set), priced with the deal, exactly as the website sells it (theme
 // snippets/wp-set-card.liquid and wp-set-deal.liquid). The apps read the bundle here, with the Storefront
@@ -65,15 +66,16 @@ export function toeDirections(field){
 const COLOUR_OPTION=/^(acrylic\s+)?colou?r$/i;
 const colourValue=variant=>{const o=(variant?.selectedOptions??[]).find(o=>COLOUR_OPTION.test(String(o?.name??'').trim()));return typeof o?.value==='string'&&o.value.trim()?o.value.trim():null;};
 
-/** The name a set piece goes by in its toe property (WP-111, 9 Dec 2026; the theme's wp-terry-set-add names it the
- *  same way). The base is the short title with any trailing " in <one of the product's colour values>" removed; a
- *  specific version (a variant with a colour) is "<base> in <colour>". So a Margaux listing titled "… in Gold" with
- *  no colour option, and one Margaux listing with Colour Gold and Silver (titled "… in Gold" or not), both give
- *  "Margaux Wedge Shoe Charm in Gold" and "… in Silver". `otherVersions` (several versions of one product in the
- *  same bundle) names a version without a colour by its variant title, so no two pieces share a name. */
-export function pieceName(product,variant,otherVersions=false){
+/** The name a set piece goes by in its toe property (WP-111, 9 Dec 2026; the theme's wp-terry-set-add names it by
+ *  the same two rules, so the website and the apps send identical properties). The base is the short title with any
+ *  trailing " in <one of the product's colour values>" removed, ignoring case; a version with a colour is
+ *  "<base> in <colour>". So a Margaux listing titled "… in Gold" with no colour option, and one Margaux listing with
+ *  Colour Gold and Silver (titled "… in Gold", "… in gold" or neither), all give "Margaux Wedge Shoe Charm in Gold"
+ *  and "… in Silver". A `specific` version without a colour (a pinned copy, or one of several versions of one
+ *  product in the same bundle) is "<short title> in <variant title>", never "Default Title". */
+export function pieceName(product,variant,specific=false){
  const full=shortTitle(product?.title),colour=colourValue(variant);
- if(!colour){const title=String(variant?.title??'').trim();return otherVersions&&title&&title!=='Default Title'?`${full} in ${title}`:full;}
+ if(!colour){const title=String(variant?.title??'').trim();return specific&&title&&title!=='Default Title'?`${full} in ${title}`:full;}
  const colours=(product?.options??[]).filter(o=>COLOUR_OPTION.test(String(o?.name??'').trim())).flatMap(o=>(o.optionValues??[]).map(v=>v?.name)).filter(v=>typeof v==='string'&&v.trim());
  let base=full;
  for(const c of [colour,...colours]){const tail=` in ${c.trim()}`;if(base.length>tail.length&&base.toLowerCase().endsWith(tail.toLowerCase())){base=base.slice(0,-tail.length).trim();break;}}
@@ -108,7 +110,7 @@ export function shapeBundle(set,product){
  if(asked.length){
   bundle.hardwareProperty='Hardware';
   const fixed={},questions=[],named=new Set();
-  for(const x of asked){const name=pieceName(x.product,x.variant,asked.some(y=>y.handle===x.handle&&y.id!==x.id)),property=`${name} toe`,options=directions.get(x.handle);
+  for(const x of asked){const name=pieceName(x.product,x.variant,asked.some(y=>y.handle===x.handle&&y.id!==x.id)||!!pinnedVersions(set,x.handle)?.includes(x.id)),property=`${name} toe`,options=directions.get(x.handle);
    if(named.has(property))continue;named.add(property);
    if(options.length===1)fixed[property]=options[0];else questions.push({property,label:`${name}: which way should the toe point?`,options:[...options]});}
   if(Object.keys(fixed).length)bundle.properties=fixed;
