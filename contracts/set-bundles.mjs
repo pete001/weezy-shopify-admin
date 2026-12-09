@@ -48,14 +48,15 @@ export function shortTitle(title){
  *  An entry is either a list (every version of that product) or, for a product whose colours point different ways,
  *  an object keyed by Colour value (matched ignoring case against the piece's Colour option), with '*' for a version
  *  with no matching colour. A colour's own entry wins over the product's metafield (one metafield can't say two
- *  directions); the list or '*' only stands in for it (pieceDirections). The Zia handles are swapped against their
- *  titles: ...-zia-platino-charm is the Rainbow shoe (Left-facing) and ...-zia-rainbow-charm the Platino one
- *  (Right-facing). WP-116 merges them into the Rainbow product (handle ...-zia-platino-charm) with Colour Rainbow
- *  and Platino, so that entry goes by colour; the Platino product goes to Draft and keeps its list for the minutes
- *  before the set bundle is repointed. */
+ *  directions); the list or '*' only stands in for it (pieceDirections). No shoe needs colour keys today.
+ *  The Zia handles are swapped against their titles: ...-zia-platino-charm is the Rainbow shoe and
+ *  ...-zia-rainbow-charm the Platino one. WP-116 merged them into the Rainbow product (handle ...-zia-platino-charm)
+ *  with Colour Rainbow and Platino, and the Platino product went to Draft. WP-116 fixed Rainbow Left-facing and
+ *  Platino Right-facing; WP-119, 9 Dec 2026, Pete: "that might have been a bug - i spoke to nat and she confirmed
+ *  that both zia's can be left or right facing", so like Margaux each Zia asks the buyer which way. */
 export const TOE_DIRECTIONS={
- 'terry-de-havilland-x-weezy-pop-zia-rainbow-charm':['Right-facing'],
- 'terry-de-havilland-x-weezy-pop-zia-platino-charm':{'*':['Left-facing'],Rainbow:['Left-facing'],Platino:['Right-facing']},
+ 'terry-de-havilland-x-weezy-pop-zia-rainbow-charm':['Left-facing','Right-facing'],
+ 'terry-de-havilland-x-weezy-pop-zia-platino-charm':['Left-facing','Right-facing'],
  'terry-de-havilland-x-weezy-pop-lillita-violet-pink-charm':['Left-facing'],
  'terry-de-havilland-x-weezy-pop-margaux-gold-wedge-charm':['Left-facing','Right-facing'],
  'terry-de-havilland-x-weezy-pop-margaux-silver-wedge-charm':['Left-facing','Right-facing'],
@@ -120,7 +121,7 @@ export function shapeBundle(set,product){
  // names them (pieceName), in set member order (a pinned handle's versions in its member_variant_ids order;
  // pieces not, or no longer, in the registry last, so a bundle edited before the registry still asks every shoe),
  // their directions per piece (pieceDirections: a colour's own stand-in entry, the shoe's own metafield, else the
- // stand-in above), so one product whose colours point different ways (Zia, WP-116) asks each the right way.
+ // stand-in above), so one product whose colours point different ways can ask each the right way.
  const pieces=new Map();
  for(const v of variants)for(const c of v.components?.nodes??[]){const pv=c.productVariant,p=pv?.product;if(!p?.handle)continue;
   const id=String(pv?.id??'').split('/').at(-1);if(!pieces.has(id))pieces.set(id,{id,handle:p.handle,product:p,variant:pv,seen:pieces.size,directions:pieceDirections(p,pv)});}
