@@ -1,3 +1,4 @@
+import {pinnedVersions} from './app-sets.mjs';
 // Each app set sells as a Shopify Bundles product, "<set name> Set" (handle: Shopify's handleize of the
 // name + "-set", e.g. celestial-magic-set), priced with the deal, exactly as the website sells it (theme
 // snippets/wp-set-card.liquid and wp-set-deal.liquid). The apps read the bundle here, with the Storefront
@@ -61,6 +62,26 @@ export function toeDirections(field){
  return options.length&&options.length<=6?options:null;
 }
 
+// A product's colour option, matched as app-image-settings.mjs colourOption() matches it.
+const COLOUR_OPTION=/^(acrylic\s+)?colou?r$/i;
+const colourValue=variant=>{const o=(variant?.selectedOptions??[]).find(o=>COLOUR_OPTION.test(String(o?.name??'').trim()));return typeof o?.value==='string'&&o.value.trim()?o.value.trim():null;};
+
+/** The name a set piece goes by in its toe property (WP-111, 9 Dec 2026; the theme's wp-terry-set-add names it by
+ *  the same two rules, so the website and the apps send identical properties). The base is the short title with any
+ *  trailing " in <one of the product's colour values>" removed, ignoring case; a version with a colour is
+ *  "<base> in <colour>". So a Margaux listing titled "… in Gold" with no colour option, and one Margaux listing with
+ *  Colour Gold and Silver (titled "… in Gold", "… in gold" or neither), all give "Margaux Wedge Shoe Charm in Gold"
+ *  and "… in Silver". A `specific` version without a colour (a pinned copy, or one of several versions of one
+ *  product in the same bundle) is "<short title> in <variant title>", never "Default Title". */
+export function pieceName(product,variant,specific=false){
+ const full=shortTitle(product?.title),colour=colourValue(variant);
+ if(!colour){const title=String(variant?.title??'').trim();return specific&&title&&title!=='Default Title'?`${full} in ${title}`:full;}
+ const colours=(product?.options??[]).filter(o=>COLOUR_OPTION.test(String(o?.name??'').trim())).flatMap(o=>(o.optionValues??[]).map(v=>v?.name)).filter(v=>typeof v==='string'&&v.trim());
+ let base=full;
+ for(const c of [colour,...colours]){const tail=` in ${c.trim()}`;if(base.length>tail.length&&base.toLowerCase().endsWith(tail.toLowerCase())){base=base.slice(0,-tail.length).trim();break;}}
+ return `${base} in ${colour}`;
+}
+
 /** The bundle as the apps get it (APP-BUNDLES spec), or null when it can't be bought on the app storefront. */
 export function shapeBundle(set,product){
  if(!product||product.availableForSale!==true)return null;
@@ -75,16 +96,22 @@ export function shapeBundle(set,product){
  if(!Object.keys(finishes).length)return null;
  const currency=variants.find(v=>v.price?.currencyCode)?.price?.currencyCode??'GBP';
  const bundle={handle:product.handle,productID:String(product.id).split('/').at(-1),currency,finishes};
- // Pieces with questions of their own (the Terry shoes): titles from the components, as the website names them,
- // and their directions from each shoe's own metafield, else the stand-in above.
- const titles=new Map(),directions=new Map();
- for(const v of variants)for(const c of v.components?.nodes??[]){const p=c.productVariant?.product;if(!p?.handle)continue;titles.set(p.handle,p.title);
+ // Pieces with questions of their own (the Terry shoes): one per distinct component version, named as the website
+ // names them (pieceName), in set member order (a pinned handle's versions in its member_variant_ids order;
+ // pieces not, or no longer, in the registry last, so a bundle edited before the registry still asks every shoe),
+ // their directions from each shoe's own metafield, else the stand-in above.
+ const pieces=new Map(),directions=new Map();
+ for(const v of variants)for(const c of v.components?.nodes??[]){const pv=c.productVariant,p=pv?.product;if(!p?.handle)continue;
+  const id=String(pv?.id??'').split('/').at(-1);if(!pieces.has(id))pieces.set(id,{id,handle:p.handle,product:p,variant:pv,seen:pieces.size});
   const own=toeDirections(p.toeDirections);if(own)directions.set(p.handle,own);else if(TOE_DIRECTIONS[p.handle]&&!directions.has(p.handle))directions.set(p.handle,TOE_DIRECTIONS[p.handle]);}
- const asked=set.member_handles.filter(h=>directions.has(h)&&titles.has(h));
+ const members=set?.member_handles??[],rank=h=>{const i=members.indexOf(h);return i<0?members.length:i;};
+ const versionRank=x=>{const i=(set?.member_variant_ids?.[x.handle]??[]).indexOf(x.id);return i<0?Number.MAX_SAFE_INTEGER:i;};
+ const asked=[...pieces.values()].filter(x=>directions.has(x.handle)).sort((a,b)=>rank(a.handle)-rank(b.handle)||versionRank(a)-versionRank(b)||a.seen-b.seen);
  if(asked.length){
   bundle.hardwareProperty='Hardware';
-  const fixed={},questions=[];
-  for(const h of asked){const name=shortTitle(titles.get(h)),property=`${name} toe`,options=directions.get(h);
+  const fixed={},questions=[],named=new Set();
+  for(const x of asked){const name=pieceName(x.product,x.variant,asked.some(y=>y.handle===x.handle&&y.id!==x.id)||!!pinnedVersions(set,x.handle)?.includes(x.id)),property=`${name} toe`,options=directions.get(x.handle);
+   if(named.has(property))continue;named.add(property);
    if(options.length===1)fixed[property]=options[0];else questions.push({property,label:`${name}: which way should the toe point?`,options:[...options]});}
   if(Object.keys(fixed).length)bundle.properties=fixed;
   if(questions.length)bundle.questions=questions;
@@ -92,7 +119,7 @@ export function shapeBundle(set,product){
  return bundle;
 }
 
-const PRODUCT_FIELDS='id handle availableForSale variants(first:20){nodes{id availableForSale price{amount currencyCode} selectedOptions{name value} components(first:30){nodes{quantity productVariant{id price{amount} product{handle title toeDirections:metafield(namespace:"custom",key:"toe_directions"){value}}}}}}}';
+const PRODUCT_FIELDS='id handle availableForSale variants(first:20){nodes{id availableForSale price{amount currencyCode} selectedOptions{name value} components(first:30){nodes{quantity productVariant{id title selectedOptions{name value} price{amount} product{handle title toeDirections:metafield(namespace:"custom",key:"toe_directions"){value} options(first:5){name optionValues{name}}}}}}}}';
 
 /** Reads every set's bundle in one Storefront query, priced in `country` (markets.mjs; the UK unless told).
  *  Returns Map(set id → bundle or null), or throws. */
