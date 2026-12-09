@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSetsEditor,validateSets,SET_QUERY} from './app-sets.mjs';
+import {createSetsEditor,validateSets,pinnedVersions,SET_QUERY} from './app-sets.mjs';
 import {createCatalogueSets} from './catalogue-sets.mjs';
 const set=(id='existing')=>({id,name:'Existing set',enabled:true,member_handles:['c','a','b'],roman_ordinal:'III',badge_name:'Original badge',badge_glyph:'III'});
 function harness(){
@@ -85,4 +85,29 @@ test('optional badge artwork survives Shopify save, subsequent edits and public 
  const {badge_color,badge_hero_handle,...fallback}=renamed.sets[0];const cleared=await h.api.save(renamed,[fallback]);assert.equal(cleared.sets[0].badge_color,undefined);assert.equal(cleared.sets[0].badge_hero_handle,undefined);
  assert.ok(h.calls.filter(c=>c.query.startsWith('mutation')).every(c=>c.query.startsWith('mutation SaveAppSets')));
  for(const patch of [{badge_color:'#123'},{badge_color:'rgb(1,2,3)'},{badge_hero_handle:'not-a-member'}]){const isolated=harness(),snapshot=await isolated.api.load();await assert.rejects(isolated.api.save(snapshot,[{...set(),...patch}]));assert.ok(!isolated.calls.some(c=>c.query.startsWith('mutation')));}
+});
+
+// WP-111: the Terry set holds one Margaux listing twice, one of each version ("pinned copies").
+const T='terry-de-havilland-x-weezy-pop-',MG=`${T}margaux-gold-wedge-charm`;
+const freeChain={kind:'terry-free-chain',discount_title:'Terry free chain',chain_handle:'multifunctional-paperclip-chain'};
+const terry=patch=>({id:'terry',name:'Terry de Havilland Shoe Collection',enabled:true,member_handles:[MG,`${T}zia-platino-charm`,`${T}zia-rainbow-charm`,`${T}lillita-violet-pink-charm`],roman_ordinal:'V',badge_name:'Terry',badge_glyph:'V',free_chain_offer:freeChain,...patch});
+test('pinned copies: quantity above 1 with exactly that many versions means one of each, in list order',()=>{
+ assert.deepEqual(pinnedVersions({member_quantities:{a:2},member_variant_ids:{a:['11','12']}},'a'),['11','12']);
+ for(const s of [{member_variant_ids:{a:['11','12']}},{member_quantities:{a:2}},{member_quantities:{a:3},member_variant_ids:{a:['11','12']}},{member_quantities:{a:2},member_variant_ids:{a:['11']}},{},null])assert.equal(pinnedVersions(s,'a'),null,JSON.stringify(s));
+ const valid=validateSets({version:1,sets:[{...set(),member_quantities:{a:2},member_variant_ids:{a:['11','12']}}]}).sets[0];
+ assert.deepEqual(pinnedVersions(valid,'a'),['11','12']);
+});
+test('the Terry free chain needs five Terry pieces in total, any charm there twice pinned to two versions',()=>{
+ const merged=terry({member_quantities:{[MG]:2},member_variant_ids:{[MG]:['53991599440210','53991603536211']}});
+ assert.deepEqual(validateSets({version:1,sets:[merged]}).sets[0].member_variant_ids,{[MG]:['53991599440210','53991603536211']});
+ const today=terry({member_handles:[MG,`${T}zia-platino-charm`,`${T}zia-rainbow-charm`,`${T}lillita-violet-pink-charm`,`${T}margaux-silver-wedge-charm`]});
+ assert.equal(validateSets({version:1,sets:[today]}).sets[0].member_handles.length,5,'today’s five listings still pass');
+ for(const bad of [terry({member_quantities:{[MG]:2}}),terry({member_quantities:{[MG]:2},member_variant_ids:{[MG]:['53991599440210']}}),terry({}),terry({member_quantities:{[MG]:3},member_variant_ids:{[MG]:['1','2','3']}}),{...today,member_quantities:{[MG]:2},member_variant_ids:{[MG]:['1','2']}},terry({member_handles:[MG,'moon','sun','star'],member_quantities:{[MG]:2},member_variant_ids:{[MG]:['1','2']}})])
+  assert.throws(()=>validateSets({version:1,sets:[bad]}),/five Terry charm pieces/);
+});
+test('pinned quantities and versions survive save and read-back together',async()=>{
+ const h=harness(),start=await h.api.load();
+ const pinned={...set(),member_quantities:{a:2},member_variant_ids:{a:['12','11']}};
+ const saved=await h.api.save(start,[pinned]);assert.deepEqual(saved.sets[0].member_quantities,{a:2});assert.deepEqual(saved.sets[0].member_variant_ids,{a:['12','11']},'list order is copy order');
+ assert.deepEqual(pinnedVersions(saved.sets[0],'a'),['12','11']);
 });

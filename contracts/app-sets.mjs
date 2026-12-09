@@ -5,6 +5,14 @@ export const SET_NAMESPACE='charm_club', SET_KEY='app_sets';
 export const SET_QUERY='query AppSets{shop{id appSets:metafield(namespace:"charm_club",key:"app_sets"){type value compareDigest updatedAt}}}';
 const fail=message=>Object.assign(new Error(message),{status:409});
 export const isTerryProduct=product=>/terry\s+de\s+havilland/i.test(product?.title??'')||/(?:^|-)terry-de-havilland(?:-|$)/i.test(product?.handle??'');
+/** Pinned copies (WP-111, 9 Dec 2026): when a handle's quantity is above 1 and its member_variant_ids list has
+ *  exactly that many ids, the set needs one of each listed version, copy n being version n in list order. The ids,
+ *  or null when the handle is not pinned (any other combination keeps the meaning "any allowed version, that many
+ *  times"). */
+export function pinnedVersions(set,handle){
+ const quantity=set?.member_quantities?.[handle]??1,ids=set?.member_variant_ids?.[handle];
+ return quantity>1&&Array.isArray(ids)&&ids.length===quantity?[...ids]:null;
+}
 export function validateCompleteSetOffer(offer){
  if(offer===undefined)return undefined;
  if(!offer||!['complete-set-10-chain','terry-free-chain'].includes(offer.kind)||!['multifunctional-paperclip-chain','charm-necklace-chain'].includes(offer.chain_handle)||typeof offer.discount_title!=='string'||!offer.discount_title.trim()||offer.discount_title.length>100)throw fail('Complete set offers need a verified Shopify discount and a verified paperclip chain.');
@@ -25,7 +33,7 @@ export function validateSets(value){
   if(s.badge_hero_handle!==undefined&&!s.member_handles.includes(s.badge_hero_handle))throw fail('Choose a badge hero from this set.');
   const offer=validateCompleteSetOffer(s.complete_set_offer);
   const free=validateCompleteSetOffer(s.free_chain_offer);
-  if(free&&(free.kind!=='terry-free-chain'||free.chain_handle!=='multifunctional-paperclip-chain'||!isTerryProduct({title:s.name})||s.member_handles.length!==5||!s.member_handles.every(handle=>isTerryProduct({handle}))||s.member_handles.some(h=>(s.member_quantities?.[h]??1)!==1)||offer))throw fail('Terry free-chain offers need exactly five Terry charms and the multifunctional chain, with no money-off campaign.');
+  if(free&&(free.kind!=='terry-free-chain'||free.chain_handle!=='multifunctional-paperclip-chain'||!isTerryProduct({title:s.name})||s.member_handles.reduce((n,h)=>n+(quantities?.[h]??1),0)!==5||!s.member_handles.every(handle=>isTerryProduct({handle}))||s.member_handles.some(h=>(quantities?.[h]??1)>1&&!pinnedVersions(s,h))||offer))throw fail('Terry free-chain offers need exactly five Terry charm pieces (a charm in it more than once needs one ticked version per copy) and the multifunctional chain, with no money-off campaign.');
   if(offer&&(offer.kind!=='complete-set-10-chain'||isTerryProduct({title:s.name})||s.member_handles.some(handle=>isTerryProduct({handle}))||s.member_handles.includes(offer.chain_handle)))throw fail('Terry sets are excluded, and the free chain must be separate from the set members.');
   const variants=s.member_variant_ids;
   if(variants!==undefined&&(variants===null||Array.isArray(variants)||typeof variants!=='object'||Object.entries(variants).some(([h,ids])=>!s.member_handles.includes(h)||!Array.isArray(ids)||ids.length<1||ids.length>250||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!/^\d{1,30}$/.test(id)))))throw fail('Choose at least one valid version for each restricted product.');
