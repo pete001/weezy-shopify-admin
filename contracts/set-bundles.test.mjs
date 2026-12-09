@@ -53,9 +53,9 @@ test('the website’s two naming rules: the colour is stripped ignoring case, an
 });
 
 // WP-116: the two Zia listings become one (the Rainbow product, handle …-zia-platino-charm, gets Colour Rainbow and
-// Platino). WP-116 fixed Rainbow Left-facing and Platino Right-facing; WP-119, 9 Dec 2026, Pete: "that might have been
-// a bug - i spoke to nat and she confirmed that both zia's can be left or right facing", so like Margaux each Zia copy
-// is a question with both directions, and only Lillita stays fixed.
+// Platino). WP-116 fixed Rainbow Left-facing and Platino Right-facing; WP-119, 9 Dec 2026: Pete said that "might have
+// been a bug", as Nat confirmed both Zias can be left or right facing, so like Margaux each Zia copy is a question
+// with both directions, and only Lillita stays fixed.
 const ZR=`${T}zia-platino-charm`,ZP=`${T}zia-rainbow-charm`,L=`${T}lillita-violet-pink-charm`;
 const ziaColours={options:[{name:'Colour',optionValues:[{name:'Rainbow'},{name:'Platino'}]}]};
 const margauxMerged=[shoe(MG,'5','Margaux Wedge Shoe Charm | Terry de Havilland',{colour:'Gold',product:colours}),shoe(MG,'6','Margaux Wedge Shoe Charm | Terry de Havilland',{colour:'Silver',product:colours})];

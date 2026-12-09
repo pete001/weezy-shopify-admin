@@ -52,8 +52,8 @@ export function shortTitle(title){
  *  The Zia handles are swapped against their titles: ...-zia-platino-charm is the Rainbow shoe and
  *  ...-zia-rainbow-charm the Platino one. WP-116 merged them into the Rainbow product (handle ...-zia-platino-charm)
  *  with Colour Rainbow and Platino, and the Platino product went to Draft. WP-116 fixed Rainbow Left-facing and
- *  Platino Right-facing; WP-119, 9 Dec 2026, Pete: "that might have been a bug - i spoke to nat and she confirmed
- *  that both zia's can be left or right facing", so like Margaux each Zia asks the buyer which way. */
+ *  Platino Right-facing; WP-119, 9 Dec 2026: Pete said that "might have been a bug", as Nat confirmed both Zias can
+ *  be left or right facing, so like Margaux each Zia asks the buyer which way. */
 export const TOE_DIRECTIONS={
  'terry-de-havilland-x-weezy-pop-zia-rainbow-charm':['Left-facing','Right-facing'],
  'terry-de-havilland-x-weezy-pop-zia-platino-charm':['Left-facing','Right-facing'],
